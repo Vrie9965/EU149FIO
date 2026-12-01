@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - '**.sh'
+      - '**.py'
       - 'fb/frameiterator'
       - 'frames/**'
       - 'fb/**.ass'
       - 'config.conf'
+      - 'features.conf'
+      - 'scripts/**'
+      - '.github/workflows/**'
   pull_request:
   workflow_dispatch:
 

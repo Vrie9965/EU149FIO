@@ -1,0 +1,68 @@
+name: "resharer (run once)"
+
+# One-off manual run of the resharer feature - no schedule here, the only
+# scheduled feature workflow is runner.yml. The resharer still goes through
+# scripts/runner.sh (with a fixed choice) so logging, state handling and
+# the run summary stay identical to scheduled runs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run (pick a candidate, post nothing)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: features
+  cancel-in-progress: false
+
+jobs:
+  resharer:
+    runs-on: ubuntu-latest
+    env:
+      FRMENV_FBTOKEN: ${{ secrets.TOK_FB }}
+      FRMENV_API_ORIGIN: "https://graph.facebook.com"
+
+    steps:
+      - name: "ownership check"
+        env:
+          trig_actor: ${{ github.triggering_actor }}
+          repo_ownr: ${{ github.repository_owner }}
+        run: |
+          case "${trig_actor}" in
+            "${repo_ownr}"|github-actions*) : ;;
+            *) printf '%s\n' "Runner prevented to run because the script is executed by an untrusted user \"${trig_actor}\". (Only owner can execute, for security)" >&2 ; exit 1 ;;
+          esac
+
+      - name: "checkout"
+        uses: actions/checkout@v4
+
+      - name: "check token"
+        run: |
+          if [[ -z "${FRMENV_FBTOKEN:-}" ]]; then
+            echo "[FATAL] TOK_FB secret is empty - add it under Settings > Secrets and variables > Actions" >&2
+            exit 1
+          fi
+          echo "Token loaded: ${FRMENV_FBTOKEN:0:4}****"
+
+      - name: "run resharer"
+        env:
+          FRMENV_RUNNER_CHOICE: "resharer"
+          FRMENV_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash scripts/runner.sh
+
+      - name: "commit feature state"
+        if: always()
+        run: |
+          if [[ -n "$(git status --porcelain -- fb/features)" ]]; then
+            git config --local user.email "github-actions[bot]@users.noreply.github.com"
+            git config --local user.name  "github-actions[bot]"
+            git add fb/features
+            git commit -m "runner: resharer state update"
+            git push
+          else
+            echo "Nothing to commit."
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

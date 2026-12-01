@@ -28,6 +28,62 @@ checkif(){
 	done
 }
 
+features_check(){
+	# integrity of the feature runner system (scripts/runner.sh +
+	# scripts/features/*) - the scheduled feature runner and the manual
+	# tagger/resharer workflows depend on all of this being in place.
+	# Fatal (goes red) only when the scheduled runner would break at
+	# runtime; workflow-file presence rows are fatal too, since all three
+	# are part of the designed system.
+	if [[ ! -f features.conf ]]; then
+		format_table "features.conf" "$(format_err "File not found")" && err_state="1"
+		printf '\e[31mERROR\e[0m - %s\n' "features.conf not found" >&2
+		return
+	fi
+	format_table "features.conf" "$(format_noerr "Passed")"
+	if [[ ! -e scripts/runner.sh ]]; then
+		format_table "scripts/runner.sh" "$(format_err "File not found")" && err_state="1"
+		printf '\e[31mERROR\e[0m - %s\n' "scripts/runner.sh not found" >&2
+	else
+		format_table "scripts/runner.sh" "$(format_noerr "Passed")"
+	fi
+	local fid fen fw fdesc enabled_count="0"
+	if [[ ! -f scripts/features/registry.conf ]]; then
+		format_table "feature registry" "$(format_err "File not found")" && err_state="1"
+		printf '\e[31mERROR\e[0m - %s\n' "scripts/features/registry.conf not found" >&2
+	else
+		while IFS='|' read -r fid fen fw fdesc; do
+			[[ "${fid}" =~ ^[A-Za-z0-9_]+$ ]] || continue
+			if [[ "${fen}" = "1" ]]; then
+				enabled_count=$(( enabled_count + 1 ))
+				if [[ ! -e "scripts/features/${fid}.sh" ]]; then
+					format_table "feature ${fid}" "$(format_err "script missing")" && err_state="1"
+					printf '\e[31mERROR\e[0m - %s\n' "registry enables ${fid} but scripts/features/${fid}.sh is missing" >&2
+				else
+					format_table "feature ${fid}" "$(format_noerr "Passed")"
+				fi
+			else
+				format_table "feature ${fid}" "$(format_noerr "Disabled (retired)")"
+			fi
+		done < scripts/features/registry.conf
+		if (( enabled_count == 0 )); then
+			format_table "feature registry" "$(format_err "No enabled feature")" && err_state="1"
+			printf '\e[31mERROR\e[0m - %s\n' "registry has no enabled feature - the scheduled runner would have nothing to pick" >&2
+		else
+			format_table "feature registry" "$(format_noerr "${enabled_count} enabled")"
+		fi
+	fi
+	local wf
+	for wf in runner.yml resharer.yml tagger.yml; do
+		if [[ -e ".github/workflows/${wf}" ]]; then
+			format_table "workflow ${wf}" "$(format_noerr "Passed")"
+		else
+			format_table "workflow ${wf}" "$(format_err "File not found")" && err_state="1"
+			printf '\e[31mERROR\e[0m - %s\n' ".github/workflows/${wf} not found" >&2
+		fi
+	done
+}
+
 sub_check(){
 	if [[ "${sub_posting}" = "1" ]]; then
 		if [[ -z "${subtitle_file}" ]]; then
@@ -88,6 +144,7 @@ token_check(){
 checkif season episode total_frame fph mins delay_action
 sub_check
 frames_check
+features_check
 token_check "${FRMENV_FBTOKEN}" "${FRMENV_GIFTOKEN}"
 printf '\n</div>'
 [[ "${err_state}" != "1" ]] || exit 1

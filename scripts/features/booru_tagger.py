@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""WD14 tagger used by the booru_guess surprise feature.
+"""WD14 tagger used by the tagger feature.
 
 Runs a SmilingWolf WD14 ONNX model on an image and prints character +
 general tags as JSON to stdout (logs go to stderr):
 
     {"characters": {"yuuki_haru": 0.93, ...}, "general": {"1girl": 0.99, ...}}
 
-Only stdout is parsed by booru_guess.sh — keep it pure JSON.
+Only stdout is parsed by tagger.sh — keep it pure JSON.
 """
 
 import argparse

@@ -1,0 +1,95 @@
+name: "feature runner"
+
+on:
+  schedule:
+    # GitHub cron is UTC. "23 9,21 * * *" = 18:23 and 06:23 JST: one
+    # feature post around 6am and one around 6pm JST, every day, forever -
+    # until you disable it (Actions > feature runner > ... > Disable
+    # workflow). Scheduled runs always pick "auto": a weighted random
+    # draw from scripts/features/registry.conf (the single feature list -
+    # add a line there and the next run picks the new feature up).
+    # Minute 23 instead of 0 on purpose: :00 is GitHub's busiest cron
+    # slot, where scheduled runs get delayed or dropped most often.
+    # Runs may fire a few minutes late - that's normal.
+    - cron: "23 9,21 * * *"
+  workflow_dispatch:
+    inputs:
+      feature:
+        description: "Feature to run now (auto = weighted lottery from the registry; or an exact id like tagger / resharer)"
+        type: string
+        default: "auto"
+      dry_run:
+        description: "Dry-run (tag + build captions, post nothing)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: features
+  cancel-in-progress: false
+
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    env:
+      FRMENV_FBTOKEN: ${{ secrets.TOK_FB }}
+      FRMENV_API_ORIGIN: "https://graph.facebook.com"
+
+    steps:
+      - name: "ownership check"
+        env:
+          trig_actor: ${{ github.triggering_actor }}
+          repo_ownr: ${{ github.repository_owner }}
+        run: |
+          case "${trig_actor}" in
+            "${repo_ownr}"|github-actions*) : ;;
+            *) printf '%s\n' "Runner prevented to run because the script is executed by an untrusted user \"${trig_actor}\". (Only owner can execute, for security)" >&2 ; exit 1 ;;
+          esac
+
+      - name: "checkout"
+        uses: actions/checkout@v4
+
+      - name: "check token"
+        run: |
+          if [[ -z "${FRMENV_FBTOKEN:-}" ]]; then
+            echo "[FATAL] TOK_FB secret is empty - add it under Settings > Secrets and variables > Actions" >&2
+            exit 1
+          fi
+          echo "Token loaded: ${FRMENV_FBTOKEN:0:4}****"
+
+      # the pool may include tagger, which needs python + the WD14 model
+      - name: "setup python"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scripts/features/requirements.txt
+
+      - name: "install tagger deps"
+        run: pip install -r scripts/features/requirements.txt
+
+      - name: "restore tagger model"
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/wd14-model
+          key: wd14-eva02-large-tagger-v3
+
+      - name: "run feature"
+        env:
+          FRMENV_RUNNER_CHOICE: ${{ inputs.feature || 'auto' }}
+          FRMENV_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash scripts/runner.sh
+
+      - name: "commit feature state"
+        if: always()
+        run: |
+          if [[ -n "$(git status --porcelain -- fb/features)" ]]; then
+            git config --local user.email "github-actions[bot]@users.noreply.github.com"
+            git config --local user.name  "github-actions[bot]"
+            git add fb/features
+            git commit -m "runner: feature state update"
+            git push
+          else
+            echo "Nothing to commit."
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

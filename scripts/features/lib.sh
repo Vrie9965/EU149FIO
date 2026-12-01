@@ -1,9 +1,9 @@
 #!/bin/bash
 # ############################################ #
-#  Shared helpers for the surprise features.    #
-#  Sourced by feature_runner.sh and by every    #
-#  feature script. Nothing here talks to the    #
-#  frame engine (main.sh / scripts/process.sh). #
+#  Shared helpers for the features.             #
+#  Sourced by runner.sh and by every feature    #
+#  script. Nothing here talks to the frame      #
+#  engine (frame_main.sh / scripts/process.sh). #
 # ############################################ #
 
 # feature_depcheck <cmd...> : fail loudly when a dependency is missing
@@ -13,8 +13,8 @@ feature_depcheck(){
 		command -v "$c" >/dev/null 2>&1 || missing+=" ${c}"
 	done
 	if [[ -n "${missing}" ]]; then
-		printf '[FATAL] surprise feature "%s" is missing dependencies:%s\n' \
-			"${SURPRISE_FEATURE_ID:-runner}" "${missing}" >&2
+		printf '[FATAL] feature "%s" is missing dependencies:%s\n' \
+			"${FEATURE_ID:-runner}" "${missing}" >&2
 		return 1
 	fi
 	return 0
@@ -22,12 +22,12 @@ feature_depcheck(){
 
 # feature_log <status> <message...>
 #   status: √ = success | x = failure | S = skipped (nothing posted)
-#   Appends to "<SURPRISE_STATE_DIR>/<feature_id>.log".
+#   Appends to "<FEATURES_STATE_DIR>/<feature_id>.log".
 feature_log(){
-	local dir="${SURPRISE_STATE_DIR:-fb/surprise}"
+	local dir="${FEATURES_STATE_DIR:-fb/features}"
 	mkdir -p "${dir}"
 	printf '[%s] %s %s\n' "${1}" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${*:2}" \
-		>> "${dir}/${SURPRISE_FEATURE_ID:-runner}.log"
+		>> "${dir}/${FEATURE_ID:-runner}.log"
 }
 
 # pick_candidate <log_file> <state_dir>
@@ -50,7 +50,7 @@ pick_candidate(){
 	featured="${state_dir}/featured.txt"
 	# per-run session in /tmp: lines this run already drew; keyed by the
 	# caller's PID so parallel runs never collide, and never committed
-	session="${TMPDIR:-/tmp}/surprise_tried_${SURPRISE_FEATURE_ID:-general}_$$"
+	session="${TMPDIR:-/tmp}/feature_tried_${FEATURE_ID:-general}_$$"
 	local exclude=()
 	[[ -s "${featured}" ]] && exclude+=( "${featured}" )
 	[[ -s "${session}" ]] && exclude+=( "${session}" )
